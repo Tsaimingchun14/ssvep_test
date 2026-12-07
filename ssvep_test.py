@@ -198,6 +198,8 @@ def run_gui(args):
     epochs, labels, summary = [], [], []
     n_samp_epoch = int((args.trial + PAD_S) * fs)
     t0 = time.perf_counter()
+    frame_dt = deque(maxlen=300)   # precise frame intervals (s) for the fps / dropped-frame readout
+    last_flip = t0
 
     def new_session():
         s = [i for i in range(len(CLASSES)) for _ in range(args.reps)]
@@ -258,7 +260,8 @@ def run_gui(args):
             pygame.draw.rect(screen, (lum, lum, lum), r)
 
         scores, pred = live.get()
-        for i, r in enumerate(rects):
+        show_feedback = state not in ("iti", "trial")  # no live feedback during cued trials
+        for i, r in enumerate(rects if show_feedback else []):
             # score bar under each box
             bar_w = int(min(scores[i] / 0.6, 1.0) * B)
             by = r.bottom + 12
@@ -289,10 +292,17 @@ def run_gui(args):
         screen.blit(txt, txt.get_rect(center=(cx, cy + 50)))
         for k, line in enumerate(summary):
             screen.blit(small.render(line, True, (220, 220, 220)), (W // 2 - 300, cy + 90 + k * 20))
-        screen.blit(small.render(f"{clock.get_fps():5.1f} fps", True, (100, 100, 100)), (8, H - 24))
+        if len(frame_dt) > 10:
+            med = float(np.median(frame_dt))
+            drops = sum(dt > 1.5 * med for dt in frame_dt)
+            screen.blit(small.render(f"{1 / med:6.1f} fps (median)  dropped {drops}/{len(frame_dt)}",
+                                     True, (100, 100, 100)), (8, H - 24))
 
         pygame.display.flip()
-        clock.tick(240)  # vsync paces us; this is just a cap if vsync is not honored
+        clock.tick(500)  # vsync paces us; this is just a cap if vsync is not honored
+        t_flip = time.perf_counter()
+        frame_dt.append(t_flip - last_flip)
+        last_flip = t_flip
 
     live.running = False
     receiver.close()
